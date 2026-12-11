@@ -151,8 +151,15 @@ jobs:
           if ($health.ok -ne $true -or $health.phase -ne 'setup') {
               throw 'The bundled first-run setup page is not ready on loopback port 8080.'
           }
-          $com = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/health/hmail' -TimeoutSec 10
-          if ($com.ok -ne $true) { throw 'The bundled service cannot activate hMailServer COM as LocalService.' }
+          try { $com = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/health/hmail' -TimeoutSec 10 }
+          catch { $com = $null }
+          if ($com.ok -ne $true) {
+              Get-ChildItem -LiteralPath (Join-Path $env:ProgramData 'KinodeMail\Logs') -File -ErrorAction SilentlyContinue | ForEach-Object {
+                  "KinodeMail log: $($_.FullName)"
+                  Get-Content -LiteralPath $_.FullName -Tail 120 -ErrorAction SilentlyContinue
+              }
+              throw 'The bundled service cannot activate hMailServer COM as LocalService.'
+          }
 
       - name: Restore the NuGet packages
         run: |
