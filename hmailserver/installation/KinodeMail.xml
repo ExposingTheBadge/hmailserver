@@ -1,0 +1,26 @@
+<service>
+  <id>KinodeMail</id>
+  <name>Kinode Mail</name>
+  <description>Bundled webmail and administration for hMailServer</description>
+  <executable>%BASE%\runtime\node.exe</executable>
+  <arguments>"%BASE%\app\bundled-start.js"</arguments>
+  <workingdirectory>%BASE%\app</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <depend>hMailServer</depend>
+  <serviceaccount>
+    <domain>NT AUTHORITY</domain>
+    <user>LocalService</user>
+  </serviceaccount>
+  <env name="KINODE_MAIL_BUNDLED_HMAIL" value="1"/>
+  <env name="MAIL_DATA_DIR" value="%ProgramData%\KinodeMail"/>
+  <env name="KINODE_MAIL_SETUP_PORT" value="8080"/>
+  <env name="KINODE_MAIL_LAUNCH_FILE" value="%ProgramData%\KinodeMailPublic\launch.json"/>
+  <logpath>%ProgramData%\KinodeMail\Logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+  <onfailure action="restart" delay="10 sec"/>
+  <stoptimeout>20 sec</stoptimeout>
+</service>

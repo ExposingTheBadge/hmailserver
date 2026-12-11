@@ -1,0 +1,3 @@
+[submodule "kinode-mail"]
+	path = hmailserver/webmail
+	url = https://github.com/KinodeLLC/kinode-mail.git
