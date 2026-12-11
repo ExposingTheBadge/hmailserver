@@ -1073,7 +1073,7 @@ var
    ResultCode: Integer;
    Parameters: String;
    ErrorLog: String;
-   ErrorDetail: String;
+   ErrorDetail: AnsiString;
 begin
    ErrorLog := ExpandConstant('{tmp}\KinodeMail-acl-error.txt');
    Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
@@ -1085,7 +1085,7 @@ begin
       Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
       (ResultCode <> 0) then begin
       if LoadStringFromFile(ErrorLog, ErrorDetail) then
-         Log('Kinode Mail ACL setup: ' + Copy(ErrorDetail, 1, 1000));
+         Log('Kinode Mail ACL setup: ' + String(Copy(ErrorDetail, 1, 1000)));
       FailPostInstall('Could not restrict access to Kinode Mail state directories.');
    end;
 end;
