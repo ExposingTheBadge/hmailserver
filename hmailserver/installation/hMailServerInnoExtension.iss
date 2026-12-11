@@ -1072,15 +1072,22 @@ procedure SecureKinodeMailData();
 var
    ResultCode: Integer;
    Parameters: String;
+   ErrorLog: String;
+   ErrorDetail: String;
 begin
+   ErrorLog := ExpandConstant('{tmp}\KinodeMail-acl-error.txt');
    Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
       ExpandConstant('{app}\KinodeMail\KinodeMail-SecureData.ps1') +
       '" -PrivateDir "' + ExpandConstant('{commonappdata}\KinodeMail') +
-      '" -PublicDir "' + ExpandConstant('{commonappdata}\KinodeMailPublic') + '"';
+      '" -PublicDir "' + ExpandConstant('{commonappdata}\KinodeMailPublic') +
+      '" -ErrorLog "' + ErrorLog + '"';
    if (not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
-      (ResultCode <> 0) then
+      (ResultCode <> 0) then begin
+      if LoadStringFromFile(ErrorLog, ErrorDetail) then
+         Log('Kinode Mail ACL setup: ' + Copy(ErrorDetail, 1, 1000));
       FailPostInstall('Could not restrict access to Kinode Mail state directories.');
+   end;
 end;
 
 procedure InstallKinodeMail();
