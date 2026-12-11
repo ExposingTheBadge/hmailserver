@@ -3,6 +3,18 @@ hMailServer
 
 hMailServer is an open source email server for Microsoft Windows.
 
+## Kinode Mail in this fork
+
+The server component in this fork installs [Kinode Mail](https://github.com/KinodeLLC/kinode-mail) with hMailServer. The installer includes a pinned Node.js runtime, Kinode Mail application and production dependencies, and a Windows service. End users do not need Node.js or npm and the installer does not download webmail files.
+
+On a new interactive installation, finish the hMailServer database and Administrator password steps. The installer starts Kinode Mail and opens `http://127.0.0.1:8080/setup` in the browser. That page uses the existing hMailServer Administrator identity for web administration and lets you set the web address and port, mail connection settings, domains, and mailboxes. A silent install starts the same local setup page without opening a browser. The Start Menu **Kinode Mail** shortcut opens setup before configuration and the chosen local web port afterward.
+
+The first-run page binds to loopback only. To use webmail from another computer, configure a trusted HTTPS reverse proxy and the public origin during setup. Port 8080 must be free for first run. Existing Kinode Mail settings under `%ProgramData%\KinodeMail` are retained during upgrades and uninstall. The separate Kinode Mail repository remains available for installations without this fork.
+
+Kinode Mail runs as `LocalService` with a service-specific SID. Its private state is writable by that service, SYSTEM, and Administrators. The installer reapplies those permissions on upgrade and stops if it cannot secure the data. Installing the server component in a different folder while an older `KinodeMail` service is registered stops with an error; upgrade in place or remove the old service first. Existing state is not removed.
+
+**Compatibility:** This bundled installer supports Windows 10 version 1607 or newer (x64). The fork raises the installer floor from upstream's Windows Vista support because the bundled Node.js 22 and service wrapper require a newer Windows runtime.
+
 This page describes how to compile and run hMailServer in debug. 
 
 For other information about hMailServer, please go to http://www.hmailserver.com
@@ -24,8 +36,7 @@ Environment set up
 
    * An installed version of hMailServer 5.7 (configured with a database)
    * Visual Studio 2026 Community edition with the v142 (VS2019) build tools
-   * InnoSetup 6.2.2 (https://github.com/jrsoftware/issrc/releases/tag/is-6_2_2) - the last
-     release whose installers run on Windows Vista, which hMailServer still supports
+   * InnoSetup 6.2.2 (https://github.com/jrsoftware/issrc/releases/tag/is-6_2_2)
    * Perl 5 (https://strawberryperl.com/) - required by the OpenSSL and PostgreSQL library builds
    * CMake (https://cmake.org/download/) - unless Visual Studio's "C++ CMake tools for Windows" component is installed
    

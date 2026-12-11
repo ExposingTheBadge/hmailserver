@@ -63,10 +63,9 @@ jobs:
           if (-not $setup) { throw "The '$env:INSTALLER_ARTIFACT' artifact contains no executable." }
           "Installing $($setup.Name)"
 
-          # A silent install takes the defaults the tests need: the internal SQL CE
-          # database, a blank administrator password - TestSetup falls back to it - and a
-          # registered, started hMailServer service.
-          Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          # TestSetup accepts this disposable VM password. It also lets the
+          # bundled first-run test exercise Administrator authentication.
+          Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ADMINPASSWORD=testar' -Wait
 
           # Inno Setup relaunches itself from a temporary copy and the first process
           # returns before that one is done, so wait for the service it creates instead.
@@ -93,6 +92,46 @@ jobs:
           # library, so a missing registration would surface as a compile error later.
           $application = New-Object -ComObject 'hMailServer.Application'
           "Installed hMailServer $($application.Version)"
+
+      - name: Verify bundled Kinode Mail first run
+        run: |
+          $installDir = Join-Path ${env:ProgramFiles} 'hMailServer\KinodeMail'
+          foreach ($asset in @('KinodeMail.exe', 'KinodeMail.xml', 'runtime\node.exe', 'app\bundled-start.js', 'app\bundled-hmail.ps1', 'app\empty-hmail-folder.ps1', 'app\bundled-selftest.js', 'app\node_modules\express\package.json')) {
+              if (-not (Test-Path -LiteralPath (Join-Path $installDir $asset))) {
+                  throw "The installer did not bundle Kinode Mail asset: $asset"
+              }
+          }
+          $deadline = (Get-Date).AddSeconds(90)
+          do {
+              $service = Get-Service -Name 'KinodeMail' -ErrorAction SilentlyContinue
+              if ($service -and $service.Status -eq 'Running') { break }
+              Start-Sleep -Seconds 2
+          } while ((Get-Date) -lt $deadline)
+          if (-not $service) { throw 'The installer did not register the KinodeMail service.' }
+          if ($service.Status -ne 'Running') { throw "The KinodeMail service is $($service.Status), not Running." }
+          $account = (Get-CimInstance Win32_Service -Filter "Name='KinodeMail'").StartName
+          if ($account -ne 'NT AUTHORITY\LocalService') { throw "KinodeMail runs as '$account', not LocalService." }
+          if ((& sc.exe qsidtype KinodeMail | Out-String) -notmatch 'UNRESTRICTED') {
+              throw 'KinodeMail does not have a unique service SID in its process token.'
+          }
+          if (Test-Path -LiteralPath (Join-Path $env:ProgramData 'KinodeMail\config.json')) {
+              throw 'A silent fresh install unexpectedly created webmail admin credentials.'
+          }
+          $privateAcl = (Get-Acl -LiteralPath (Join-Path $env:ProgramData 'KinodeMail')).Access
+          if ($privateAcl | Where-Object { $_.IdentityReference.Value -match '(^|\\)(Users|Everyone|Authenticated Users)$' }) {
+              throw 'The Kinode Mail private data directory grants access to broad user groups.'
+          }
+          $privateSids = @($privateAcl | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value })
+          $serviceSid = ([Security.Principal.NTAccount]'NT SERVICE\KinodeMail').Translate([Security.Principal.SecurityIdentifier]).Value
+          if ($serviceSid -notin $privateSids -or 'S-1-5-19' -in $privateSids) {
+              throw 'KinodeMail state must grant the service SID, not all LocalService processes.'
+          }
+          $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/health' -TimeoutSec 5
+          if ($health.ok -ne $true -or $health.phase -ne 'setup') {
+              throw 'The bundled first-run setup page is not ready on loopback port 8080.'
+          }
+          $com = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/health/hmail' -TimeoutSec 10
+          if ($com.ok -ne $true) { throw 'The bundled service cannot activate hMailServer COM as LocalService.' }
 
       - name: Restore the NuGet packages
         run: |
@@ -140,6 +179,35 @@ jobs:
           # verdict is left to the last step.
           "nunit3-console exit code: $exitCode"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "exit-code=$exitCode"
+
+      - name: Complete bundled setup through the service identity
+        run: |
+          $setup = (Invoke-WebRequest -Uri 'http://127.0.0.1:8080/setup' -TimeoutSec 10).Content
+          $csrf = [regex]::Match($setup, 'name="csrf" value="([^"]+)"').Groups[1].Value
+          if (-not $csrf) { throw 'First-run page did not provide a setup token.' }
+          $body = @{
+              csrf = $csrf; adminPassword = 'testar'; domain = 'bundle-ci.example';
+              address = 'tester@bundle-ci.example'; mailboxPassword = 'DisposableTestPassword123!';
+              port = '8080'; origin = 'http://localhost:8080';
+              imapHost = '127.0.0.1'; imapPort = '143'; imapMode = 'plain';
+              smtpHost = '127.0.0.1'; smtpPort = '25'; smtpMode = 'plain'
+          }
+          $result = Invoke-WebRequest -Uri 'http://127.0.0.1:8080/setup' -Method Post -Body $body -TimeoutSec 45
+          if ($result.StatusCode -ne 200) { throw 'Bundled setup did not complete.' }
+          $deadline = (Get-Date).AddSeconds(45)
+          do {
+              Start-Sleep -Seconds 2
+              try { $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/health' -TimeoutSec 5 }
+              catch { $health = $null }
+          } while (($health -eq $null -or $health.phase -eq 'setup') -and (Get-Date) -lt $deadline)
+          if ($health.ok -ne $true -or $health.phase -eq 'setup') { throw 'Kinode Mail did not switch to normal webmail after setup.' }
+          $app = New-Object -ComObject 'hMailServer.Application'
+          if (-not $app.Authenticate('Administrator', 'testar')) { throw 'Native Administrator authentication failed.' }
+          $domain = $app.Domains.ItemByName('bundle-ci.example')
+          $account = $domain.Accounts.ItemByAddress('tester@bundle-ci.example')
+          if (-not $account) { throw 'Bundled setup did not create the first mailbox.' }
+          $launch = Get-Content (Join-Path $env:ProgramData 'KinodeMailPublic\launch.json') -Raw | ConvertFrom-Json
+          if ($launch.port -ne 8080) { throw 'Start Menu launch hint has the wrong web port.' }
 
       - name: Summarise the NUnit result
         if: always()

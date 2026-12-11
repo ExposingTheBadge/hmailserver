@@ -29,6 +29,7 @@ on:
   push:
     branches:
       - master
+      - 'codex/**'
       - 'claude/**'
       - 'feature/**'
       - 'techdebt/**'
@@ -76,9 +77,7 @@ env:
   # The v142 toolset the projects are pinned to, and so the oldest C++ runtime the installer
   # may ship. A later one is fine - the 14.x runtimes are backwards compatible.
   REDIST_MIN_VERSION: '14.29'
-  # The last Inno Setup release whose installers still run on Windows Vista, which
-  # hMailServer64.iss sets as its MinVersion. 6.3 raised the floor to Windows 7, so no later
-  # release can be used until Vista support is dropped.
+  # Keep the existing installer compiler pinned for reproducible fork builds.
   INNOSETUP_VERSION: 6.2.2
   # The build number continues the series TeamCity produced, which ended at 2869. GitHub's
   # run number cannot be seeded, so it is offset by that instead: build = offset + run number.
@@ -130,6 +129,7 @@ jobs:
           # Nothing here pushes; leaving the token in .git/config would only widen what a
           # later step - or a build script - could reach.
           persist-credentials: false
+          submodules: true
 
       - name: Create the library folder
         run: New-Item -ItemType Directory -Force -Path $env:hMailServerLibs | Out-Null
@@ -748,6 +748,9 @@ jobs:
           Test-DownlevelForwarders -Path $env:VCREDIST_PATH_LEGACY
         env:
           VCREDIST_PATH_LEGACY: ${{ steps.redist.outputs.legacy }}
+
+      - name: Stage bundled Kinode Mail
+        run: . build\stage-kinode-mail.ps1
 
       - name: Build the installer
         env:

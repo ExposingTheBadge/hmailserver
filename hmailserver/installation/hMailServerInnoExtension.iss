@@ -1051,11 +1051,89 @@ begin
 	end;
 end;
 
+function ShouldOpenKinodeMailSetup(): Boolean;
+begin
+   Result := WizardIsComponentSelected('server') and
+      not FileExists(ExpandConstant('{commonappdata}\KinodeMail\config.json'));
+end;
+
+procedure RunKinodeMailCommand(Parameters, FailureMessage: String);
+var
+   ResultCode: Integer;
+begin
+   if not Exec(ExpandConstant('{app}\KinodeMail\KinodeMail.exe'), Parameters,
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      FailPostInstall(FailureMessage + ' ' + SysErrorMessage(ResultCode));
+   if ResultCode <> 0 then
+      FailPostInstall(FailureMessage + ' Exit code: ' + IntToStr(ResultCode) + '.');
+end;
+
+procedure SecureKinodeMailData();
+var
+   ResultCode: Integer;
+   Parameters: String;
+begin
+   Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
+      ExpandConstant('{app}\KinodeMail\KinodeMail-SecureData.ps1') +
+      '" -PrivateDir "' + ExpandConstant('{commonappdata}\KinodeMail') +
+      '" -PublicDir "' + ExpandConstant('{commonappdata}\KinodeMailPublic') + '"';
+   if (not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
+      (ResultCode <> 0) then
+      FailPostInstall('Could not restrict access to Kinode Mail state directories.');
+end;
+
+procedure InstallKinodeMail();
+var
+   ResultCode: Integer;
+   Parameters: String;
+   ServiceImagePath: String;
+begin
+   if not IsServiceInstalled('KinodeMail') then begin
+      RunKinodeMailCommand('install', 'Could not register the Kinode Mail service.');
+   end else begin
+      // A registered service must point to this installation folder. WinSW
+      // 2.12 does not offer an in-place refresh command for SCM ImagePath.
+      if not RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Services\KinodeMail',
+         'ImagePath', ServiceImagePath) or
+         (Pos(Lowercase(ExpandConstant('{app}\KinodeMail\KinodeMail.exe')),
+            Lowercase(ServiceImagePath)) = 0) then
+         FailPostInstall('The existing Kinode Mail service points to another installation folder. ' +
+            'Uninstall that service before installing here. Existing mail state is preserved.');
+   end;
+
+   // Give the service a unique SID in its process token. The data ACL grants
+   // that SID, not every process that happens to run as LocalService.
+   if (not Exec(ExpandConstant('{sys}\sc.exe'), 'sidtype KinodeMail unrestricted',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
+      (ResultCode <> 0) then
+      FailPostInstall('Could not isolate the Kinode Mail service identity.');
+   SecureKinodeMailData();
+   RunKinodeMailCommand('start', 'Could not start the Kinode Mail service.');
+
+   // On a new installation, do not offer a browser setup page until its local
+   // listener is ready. Upgrades keep the existing config and web port.
+   if ShouldOpenKinodeMailSetup() then begin
+      Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
+         ExpandConstant('{app}\KinodeMail\KinodeMail-WaitSetup.ps1') + '"';
+      if (not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+         Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
+         (ResultCode <> 0) then
+         FailPostInstall('Kinode Mail started but its first-run page is unavailable. ' +
+            'Check port 8080 and the KinodeMail service log.');
+   end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
 
 	if CurStep = ssInstall then
 	begin
+	   // Stop the webmail service before Inno replaces its Node.js and app files.
+	   if WizardIsComponentSelected('server') and
+	      IsServiceInstalled('KinodeMail') and
+	      not StopServiceAndWait('KinodeMail') then
+	      FailPostInstall('The Kinode Mail service could not be stopped for upgrade.');
 	   // Move hMailServer.ini before files are copied
 	   MoveIni();
 
@@ -1075,6 +1153,7 @@ begin
  	  if (WizardIsComponentSelected('server')) then
 	  begin
 	    RunPostInstallTasks();
+	    InstallKinodeMail();
 	  end
 	 else
 	 begin
@@ -1098,6 +1177,9 @@ begin
 	// files are removed. Otherwise the running process keeps its files locked.
 	if CurUninstallStep = usUninstall then
 	begin
+		if IsServiceInstalled('KinodeMail') and
+		   not StopServiceAndWait('KinodeMail') then
+			ReportServiceStopFailure('The Kinode Mail service could not be stopped. Some files may not be removed until Windows restarts.');
 		if StopServiceAndWait('hMailServer') = false then
 			ReportServiceStopFailure('The hMailServer service could not be stopped. Some files may not be removed until the computer is restarted.');
 	end;

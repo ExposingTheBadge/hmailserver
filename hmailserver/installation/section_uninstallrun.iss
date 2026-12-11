@@ -1,4 +1,5 @@
 [UninstallRun]
+Filename: "{app}\KinodeMail\KinodeMail.exe"; Parameters: "uninstall"; Flags: runhidden skipifdoesntexist; RunOnceId: "UnregisterKinodeMail";
 Filename: "{sys}\net.exe"; Parameters: "STOP hMailServer"; Flags: runhidden; RunOnceId: "StopService";
 Filename: "{app}\Bin\hMailServer.exe"; Parameters: "/Unregister"; Flags: runhidden; RunOnceId: "UnregisterCOM";
 Filename: "{sys}\net.exe"; Parameters: "STOP hMailServerMySQL"; Flags: runhidden; RunOnceId: "StopMySQL";

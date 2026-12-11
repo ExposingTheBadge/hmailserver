@@ -5,3 +5,4 @@ Name: "{group}\Addons\Data Directory Synchronizer"; Filename: "{app}\Addons\Data
 Name: "{group}\Installation\Uninstall hMailServer"; Filename: "{app}\unins000.exe"; Components: admintools server;
 Name: "{group}\Service\Start service"; Filename: "{sys}\net.exe"; Parameters: "START hMailServer"; Components: server;
 Name: "{group}\Service\Stop service"; Filename: "{sys}\net.exe"; Parameters: "STOP hMailServer"; Components: server;
+Name: "{group}\Kinode Mail"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\KinodeMail\KinodeMail-Open.ps1"""; Components: server;
