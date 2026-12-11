@@ -28,9 +28,21 @@ function Set-ExactAcl([string]$Path, [bool]$Public) {
     if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
         throw "Refusing a reparse point in Kinode Mail state: $Path"
     }
-    $acl = Get-Acl -LiteralPath $Path
+    # Keep the parent traversable while tightening existing children.
+    if ($item.PSIsContainer) {
+        foreach ($child in Get-ChildItem -LiteralPath $Path -Force) {
+            Set-ExactAcl $child.FullName $Public
+        }
+    }
+    $acl = if ($item.PSIsContainer) {
+        [IO.Directory]::GetAccessControl($Path)
+    } else {
+        [IO.File]::GetAccessControl($Path)
+    }
     $acl.SetAccessRuleProtection($true, $false)
-    foreach ($rule in @($acl.Access)) { $null = $acl.RemoveAccessRuleSpecific($rule) }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        $null = $acl.RemoveAccessRuleSpecific($rule)
+    }
     # An elevated installer may take ownership as its own account. Setting the
     # owner to the Administrators group fails on Windows unless that SID is
     # marked owner-capable in the current token.
@@ -52,11 +64,10 @@ function Set-ExactAcl([string]$Path, [bool]$Public) {
             $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($users, 'ReadAndExecute', 'Allow')))
         }
     }
-    Set-Acl -LiteralPath $Path -AclObject $acl
     if ($item.PSIsContainer) {
-        foreach ($child in Get-ChildItem -LiteralPath $Path -Force) {
-            Set-ExactAcl $child.FullName $Public
-        }
+        [IO.Directory]::SetAccessControl($Path, $acl)
+    } else {
+        [IO.File]::SetAccessControl($Path, $acl)
     }
 }
 
