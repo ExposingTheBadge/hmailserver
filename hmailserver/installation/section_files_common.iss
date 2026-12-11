@@ -25,3 +25,4 @@ Source: "KinodeMailPayload\*"; DestDir: "{app}\KinodeMail"; Flags: ignoreversion
 Source: "KinodeMail-WaitSetup.ps1"; DestDir: "{app}\KinodeMail"; Flags: ignoreversion; Components: server;
 Source: "KinodeMail-Open.ps1"; DestDir: "{app}\KinodeMail"; Flags: ignoreversion; Components: server;
 Source: "KinodeMail-SecureData.ps1"; DestDir: "{app}\KinodeMail"; Flags: ignoreversion; Components: server;
+Source: "KinodeMail-GrantCom.ps1"; DestDir: "{app}\KinodeMail"; Flags: ignoreversion; Components: server;

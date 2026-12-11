@@ -11,7 +11,7 @@ On a new interactive installation, finish the hMailServer database and Administr
 
 The first-run page binds to loopback only. To use webmail from another computer, configure a trusted HTTPS reverse proxy and the public origin during setup. Port 8080 must be free for first run. Existing Kinode Mail settings under `%ProgramData%\KinodeMail` are retained during upgrades and uninstall. The separate Kinode Mail repository remains available for installations without this fork.
 
-Kinode Mail runs as `LocalService` with a service-specific SID. Its private state is writable by that service, SYSTEM, and Administrators. The installer reapplies those permissions on upgrade and stops if it cannot secure the data. Installing the server component in a different folder while an older `KinodeMail` service is registered stops with an error; upgrade in place or remove the old service first. Existing state is not removed.
+Kinode Mail runs as `LocalService` with a service-specific SID. Its private state is writable by that service, SYSTEM, and Administrators. The installer grants that same SID local launch and activation for hMailServer's COM server, preserving existing application or Windows launch permissions. It reapplies those permissions on upgrade and stops if it cannot secure the data or COM access. Installing the server component in a different folder while an older `KinodeMail` service is registered stops with an error; upgrade in place or remove the old service first. Existing state is not removed.
 
 **Compatibility:** This bundled installer supports Windows 10 version 1607 or newer (x64). The fork raises the installer floor from upstream's Windows Vista support because the bundled Node.js 22 and service wrapper require a newer Windows runtime.
 

@@ -59,6 +59,8 @@ jobs:
         env:
           INSTALLER_ARTIFACT: ${{ inputs.installer-artifact }}
         run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'hmailserver\installation\KinodeMail-GrantCom.ps1' -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'The COM launch ACL merge self-test failed.' }
           $setup = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'installer\*.exe') | Select-Object -First 1
           if (-not $setup) { throw "The '$env:INSTALLER_ARTIFACT' artifact contains no executable." }
           "Installing $($setup.Name)"
@@ -98,7 +100,7 @@ jobs:
       - name: Verify bundled Kinode Mail first run
         run: |
           $installDir = Join-Path ${env:ProgramFiles} 'hMailServer\KinodeMail'
-          foreach ($asset in @('KinodeMail.exe', 'KinodeMail.xml', 'runtime\node.exe', 'app\bundled-start.js', 'app\bundled-hmail.ps1', 'app\empty-hmail-folder.ps1', 'app\bundled-selftest.js', 'app\node_modules\express\package.json')) {
+          foreach ($asset in @('KinodeMail.exe', 'KinodeMail.xml', 'KinodeMail-GrantCom.ps1', 'runtime\node.exe', 'app\bundled-start.js', 'app\bundled-hmail.ps1', 'app\empty-hmail-folder.ps1', 'app\bundled-selftest.js', 'app\node_modules\express\package.json')) {
               if (-not (Test-Path -LiteralPath (Join-Path $installDir $asset))) {
                   throw "The installer did not bundle Kinode Mail asset: $asset"
               }
@@ -146,6 +148,25 @@ jobs:
           $serviceSid = ([Security.Principal.NTAccount]'NT SERVICE\KinodeMail').Translate([Security.Principal.SecurityIdentifier]).Value
           if ($serviceSid -notin $privateSids -or 'S-1-5-19' -in $privateSids) {
               throw 'KinodeMail state must grant the service SID, not all LocalService processes.'
+          }
+          $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+              [Microsoft.Win32.RegistryHive]::LocalMachine,
+              [Microsoft.Win32.RegistryView]::Registry64)
+          try {
+              $appId = $hklm.OpenSubKey('SOFTWARE\Classes\AppID\{5EDEC473-39E0-43F6-A234-1947071721C8}', $false)
+              if (-not $appId) { throw 'hMailServer COM AppID is missing.' }
+              try { $launchPermission = $appId.GetValue('LaunchPermission') }
+              finally { $appId.Close() }
+          } finally { $hklm.Close() }
+          if ($launchPermission -isnot [byte[]]) { throw 'The installer did not set an hMailServer COM launch ACL.' }
+          $descriptor = New-Object Security.AccessControl.RawSecurityDescriptor($launchPermission, 0)
+          $serviceLaunch = @($descriptor.DiscretionaryAcl | Where-Object {
+              $_ -is [Security.AccessControl.QualifiedAce] -and
+              $_.SecurityIdentifier.Value -eq $serviceSid -and
+              $_.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessAllowed
+          })
+          if ($serviceLaunch.Count -ne 1 -or $serviceLaunch[0].AccessMask -ne 11) {
+              throw 'KinodeMail must have exactly local COM launch and activation rights.'
           }
           $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/health' -TimeoutSec 5
           if ($health.ok -ne $true -or $health.phase -ne 'setup') {

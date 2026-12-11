@@ -1090,6 +1090,26 @@ begin
    end;
 end;
 
+procedure GrantKinodeMailCom();
+var
+   ResultCode: Integer;
+   Parameters: String;
+   ErrorLog: String;
+   ErrorDetail: AnsiString;
+begin
+   ErrorLog := ExpandConstant('{tmp}\KinodeMail-com-error.txt');
+   Parameters := '-NoProfile -ExecutionPolicy Bypass -File "' +
+      ExpandConstant('{app}\KinodeMail\KinodeMail-GrantCom.ps1') +
+      '" -ErrorLog "' + ErrorLog + '"';
+   if (not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
+      (ResultCode <> 0) then begin
+      if LoadStringFromFile(ErrorLog, ErrorDetail) then
+         Log('Kinode Mail COM setup: ' + String(Copy(ErrorDetail, 1, 1000)));
+      FailPostInstall('Could not grant Kinode Mail local hMailServer COM access.');
+   end;
+end;
+
 procedure InstallKinodeMail();
 var
    ResultCode: Integer;
@@ -1116,6 +1136,7 @@ begin
       (ResultCode <> 0) then
       FailPostInstall('Could not isolate the Kinode Mail service identity.');
    SecureKinodeMailData();
+   GrantKinodeMailCom();
    RunKinodeMailCommand('start', 'Could not start the Kinode Mail service.');
 
    // On a new installation, do not offer a browser setup page until its local
