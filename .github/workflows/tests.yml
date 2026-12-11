@@ -65,7 +65,9 @@ jobs:
 
           # TestSetup accepts this disposable VM password. It also lets the
           # bundled first-run test exercise Administrator authentication.
-          Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ADMINPASSWORD=testar' -Wait
+          $installerLog = Join-Path $env:RUNNER_TEMP 'hmail-installer.log'
+          $launcher = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ADMINPASSWORD=testar', "/LOG=$installerLog" -Wait -PassThru
+          "Installer launcher exit code: $($launcher.ExitCode)"
 
           # Inno Setup relaunches itself from a temporary copy and the first process
           # returns before that one is done, so wait for the service it creates instead.
@@ -108,7 +110,26 @@ jobs:
               Start-Sleep -Seconds 2
           } while ((Get-Date) -lt $deadline)
           if (-not $service) { throw 'The installer did not register the KinodeMail service.' }
-          if ($service.Status -ne 'Running') { throw "The KinodeMail service is $($service.Status), not Running." }
+          if ($service.Status -ne 'Running') {
+              $installerLog = Join-Path $env:RUNNER_TEMP 'hmail-installer.log'
+              if (Test-Path -LiteralPath $installerLog) {
+                  'Installer log tail:'
+                  Get-Content -LiteralPath $installerLog -Tail 120
+              }
+              & sc.exe qc KinodeMail
+              & sc.exe queryex KinodeMail
+              foreach ($directory in @((Join-Path $env:ProgramData 'KinodeMail\Logs'), (Join-Path $installDir 'logs'))) {
+                  if (-not (Test-Path -LiteralPath $directory)) { continue }
+                  Get-ChildItem -LiteralPath $directory -File -ErrorAction SilentlyContinue | ForEach-Object {
+                      "KinodeMail log: $($_.FullName)"
+                      Get-Content -LiteralPath $_.FullName -Tail 120 -ErrorAction SilentlyContinue
+                  }
+              }
+              Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
+                  Where-Object { $_.Message -match 'KinodeMail|Kinode Mail' } |
+                  Select-Object -First 10 TimeCreated, Id, Message | Format-List | Out-String
+              throw "The KinodeMail service is $($service.Status), not Running."
+          }
           $account = (Get-CimInstance Win32_Service -Filter "Name='KinodeMail'").StartName
           if ($account -ne 'NT AUTHORITY\LocalService') { throw "KinodeMail runs as '$account', not LocalService." }
           if ((& sc.exe qsidtype KinodeMail | Out-String) -notmatch 'UNRESTRICTED') {
